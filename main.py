@@ -95,7 +95,7 @@ def pick(gm):
  if len(L)==1:return L[0]
  P,qt=pa(gm['position'])
  nd=0
- lim=19000+6000*(bc(P[0]|P[1]|P[2]|P[3])<10)
+ lim=12500+3500*(bc(P[0]|P[1]|P[2]|P[3])<10)
  tt={}
  killers={}
  H=defaultdict(int)
