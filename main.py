@@ -17,15 +17,11 @@ for rk in range(8):
    W[sd][bit]=100+(0,0,1,3,6,11,23,0)[r]+ctr+(12 if r==0 else 0)
   W[2][bit]=279+2*ctr+2*(7-abs(7-2*rk))
 B=sum(N)
-D=[(1,1),(-1,1),(-1,-1),(1,-1)]
 T=[]
-for dx,dy in D:
- u=v=0
- for (x,y),b in S.items():
-  if (x+dx,y+dy) in S:u|=b
-  if (x+2*dx,y+2*dy) in S:v|=b
- h=next(S[x+dx,y+dy].bit_length()-b.bit_length() for (x,y),b in S.items() if b&u)
- T.append((h,u,v))
+for dx,dy,offset in [(1,1,5),(-1,1,4),(-1,-1,-5),(1,-1,-4)]:
+ def origins(distance):
+  return sum(bit for (x,y),bit in S.items() if (x+distance*dx,y+distance*dy) in S)
+ T.append((offset,origins(1),origins(2)))
 A=[T,T[2:]+T[:2]]
 C=[sum(list(N)[-4:]),15]
 bc=int.bit_count
@@ -76,10 +72,20 @@ def V(z,ty):
  if not z:return 0
  b=z&-z
  return W[ty][b]+V(z-b,ty)
-def ev(P,mob):
+@cache
+def leaf(P):
  m,k,e,f,s=P
+ empty=B^(m|k|e|f)
+ own=other=0
+ for i,(n,step,jump) in enumerate(A[s]):
+  movers=k|(m if i<2 else 0)
+  if movers&jump&sh(e|f,-n)&sh(empty,-2*n):return None
+  targets=step&sh(empty,-n)
+  own+=bc(movers&targets)
+  other+=bc((f|(e if i>=2 else 0))&targets)
+ if not own:return -20000
  mat=100*(bc(m)-bc(e))+279*(bc(k)-bc(f))
- return V(m,s)+V(k,2)-V(e,1-s)-V(f,2)+mat//(4+bc(m|k|e|f))+min(10,mob)
+ return V(m,s)+V(k,2)-V(e,1-s)-V(f,2)+mat//(4+bc(m|k|e|f))+own-other
 def pa(po):
  ps,sd,qt=po.split()
  od='bBwW' if sd=='b' else 'wWbB'
@@ -103,11 +109,14 @@ def pick(gm):
   pr=None
   if en:
    dp,sc,fl,pr=en
+   if abs(sc)>19000:sc+=l if sc<0 else -l
    if dp>=d and (not fl or fl==1 and sc>=b or fl==-1 and sc<=a):return sc
+  if not d and gm['plies']+l<400:
+   score=leaf(p)
+   if score is not None:return score+l if score==-20000 else score
   M=G(p)
   if not M:return -20000+l
   if gm['plies']+l>=400:return 0
-  if d<=0 and not M[0][0]:return ev(p,len(M))
   a0=a
   hi=-30000
   for cp,pt,ch in sorted(M,key=lambda m:(m[1]==pr,m[0],m[1]==killers.get(l),H.get(m[1],0)),reverse=True):
@@ -118,7 +127,9 @@ def pick(gm):
     if not cp:killers[l]=pt
     H[pt]+=d*d
     break
-  tt[key]=d,hi,int(hi>=b)-int(hi<=a0),mv
+  stored=hi
+  if abs(hi)>19000:stored+=l if hi>0 else -l
+  tt[key]=d,stored,int(hi>=b)-int(hi<=a0),mv
   return hi
  try:
   for d in range(1,64):
