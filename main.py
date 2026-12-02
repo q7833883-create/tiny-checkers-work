@@ -1,154 +1,104 @@
-import os,json,urllib.request
+import os,json,urllib.request as http
 from functools import lru_cache
-from collections import defaultdict
 cache=lru_cache(24000)
-S={}
-N={}
-W=[{}, {}, {}]
-for rk in range(8):
- for cl in range(4):
-  x=2*cl+rk%2
-  bit=1<<((9*rk+1)//2+cl)
-  S[x,rk]=bit
-  N[bit]=chr(97+x)+str(rk+1)
-  ctr=7-abs(7-2*x)
-  for sd in (0,1):
-   r=7-rk if sd else rk
-   W[sd][bit]=100+(0,1,2,5,10,18,34,0)[r]+ctr+(16 if r==0 else 0)
-  W[2][bit]=165+2*ctr+2*(7-abs(7-2*rk))
-B=sum(N)
-T=[]
-for dx,dy,n in [(1,1,5),(-1,1,4),(-1,-1,-5),(1,-1,-4)]:
- def mask(di):
-  return sum(bit for (x,y),bit in S.items() if (x+di*dx,y+di*dy) in S)
- T.append((n,mask(1),mask(2)))
-A=[T,T[2:]+T[:2]]
-C=[sum(list(N)[-4:]),15]
-bc=int.bit_count
-def sh(z,n):
- return z<<n if n>=0 else z>>-n
+B={};N={};D={};V={};S=[{},{}]
+for i in range(32):
+ r=i//4;f=i%4*2+r%2;b=1<<i
+ B[f,r]=b;N[b]=chr(97+f)+str(1+r)
+ c=7-abs(7-2*f)
+ for s,p in enumerate((r,7-r)):
+  V[s,b]=100+(0,1,2,5,10,18,34,0)[p]+c+16*(p==0)
+ V[2,b]=165+2*c+2*(7-abs(7-2*r))
+for (f,r),b in B.items():
+ for s,y in enumerate((1,-1)):
+  ds=[]
+  for x in (-1,1):
+   a=B.get((f+x,r+y),0)
+   if a:
+    ds.append((a,B.get((f+2*x,r+2*y),0)))
+    h=a.bit_length()-b.bit_length();S[s][h]=S[s].get(h,0)|b
+  D[s,b]=ds
+ D[2,b]=D[0,b]+D[1,b]
+def bits(n):
+ while n:
+  b=n&-n;yield b;n-=b
 @cache
-def G(P):
- men,kg,e,f,sd=P
- E=e|f
- F=B^(men|kg|E)
- M=[]
- ds=A[sd]
- def fin(src,dst,t,pt):
-  K=src&kg or dst&C[sd]
-  ch=(e&~t,f&~t,(men&~src)|(0 if K else dst),(kg&~src)|(dst if K else 0),1-sd)
-  M.append((bc(t)+2*bc(t&f),pt,ch))
- def ex(src,at,t,pt,fr):
-  if src&kg or not at&C[sd]:
-   mo=False
-   for n,_,mk in (ds if src&kg else ds[:2]):
-    if at&mk:
-     mi=sh(at,n)
-     dst=sh(mi,n)
-     if mi&E&~t and dst&fr:
-      mo=True
-      ex(src,dst,t|mi,pt+(dst,),fr|mi)
-   if mo:return
-  fin(src,at,t,pt)
- for i,(n,_,mk) in enumerate(ds):
-  st=(kg|(men if i<2 else 0))&mk&sh(E,-n)&sh(F,-2*n)
-  while st:
-   b=st&-st
-   st-=b
-   mi=sh(b,n)
-   dst=sh(mi,n)
-   ex(b,dst,mi,(b,dst),F|b|mi)
- if M:return M
- for i,(n,mk,_) in enumerate(ds):
-  st=(kg|(men if i<2 else 0))&mk&sh(F,-n)
-  while st:
-   b=st&-st
-   st-=b
-   dst=sh(b,n)
-   fin(b,dst,0,(b,dst))
- return M
+def moves(P):
+ m,k,e,v,s=P
+ occ=m|k|e|v;hits=[];steps=[]
+ def walk(b,t,m,k,e,v,path,n):
+  used=m|k|e|v;more=False
+  for a,z in D[t,b]:
+   if a&(e|v) and z and not z&used:
+    more=True;put(b,z,t,m,k,e&~a,v&~a,path,n+1)
+  if n and not more:hits.append((n,path,(e,v,m,k,1-s)))
+ def put(b,z,t,m,k,e,v,path,n):
+  path+=N[z];m&=~b;k&=~b
+  crown=t!=2 and z&(15 if s else 15<<28)
+  if t==2 or crown:k|=z
+  else:m|=z
+  if n and not crown:walk(z,t,m,k,e,v,path,n)
+  else:(hits if n else steps).append((n,path,(e,v,m,k,1-s)))
+ for t,mask in ((s,m),(2,k)):
+  for b in bits(mask):
+   walk(b,t,m,k,e,v,N[b],0)
+   if not hits:
+    for a,z in D[t,b]:
+     if not a&occ:put(b,a,t,m,k,e,v,N[b],0)
+ return hits or steps
 @cache
-def V(z,ty):
- if not z:return 0
- b=z&-z
- return W[ty][b]+V(z-b,ty)
+def val(t,n):return sum(V[t,b] for b in bits(n))
+C=int.bit_count
 @cache
 def leaf(P):
- m,k,e,f,s=P
- F=B^(m|k|e|f)
- own=opp=0
- for i,(n,step,jump) in enumerate(A[s]):
-  u=k|(m if i<2 else 0)
-  if u&jump&sh(e|f,-n)&sh(F,-2*n):return None
-  z=step&sh(F,-n)
-  own+=bc(u&z)
-  opp+=bc((f|(e if i>=2 else 0))&z)
- if not own:return -20000
- mat=100*(bc(m)-bc(e))+165*(bc(k)-bc(f))
- return V(m,s)+V(k,2)-V(e,1-s)-V(f,2)+4*mat//(3+bc(m|k|e|f))+2*(own-opp)
-def pa(po):
- ps,sd,qt=po.split()
- od='bBwW' if sd=='b' else 'wWbB'
- return tuple(sum(b for b,c in zip(N,ps) if c==p) for p in od)+(int(sd=='w'),),int(qt)
-tt={}
-last=0
-def pick(gm):
- global last
- if last!=gm["game"] or len(tt)>75000:tt.clear()
- last=gm["game"]
- L=gm['legal_moves']
- if len(L)==1:return L[0]
- P,qt=pa(gm['position'])
- nd=0
- lim=11000+4000*(bc(P[0]|P[1]|P[2]|P[3])<10)
- ks={}
- H=defaultdict(int)
- def ab(p,d,a,b,q,l):
-  nonlocal nd
-  nd+=1
-  if nd>lim:raise OverflowError
-  if q==40:return 0
-  key=p,q,l+gm["plies"] if l+gm["plies"]>320 else 0
-  en=tt.get(key)
-  pr=None
-  if en:
-   dp,sc,fl,pr=en
-   if abs(sc)>19000:sc+=l if sc<0 else -l
-   if dp>=d and (not fl or fl==1 and sc>=b or fl==-1 and sc<=a):return sc
-  if not d and gm['plies']+l<400:
-   v=leaf(p)
-   if v is not None:return v+l if v==-20000 else v
-  M=G(p)
-  if not M:return -20000+l
-  if gm['plies']+l>=400:return 0
-  a0=a
-  hi=-30000
-  for j,(cp,pt,ch) in enumerate(sorted(M,key=lambda m:(m[1]==pr,m[0],m[1]==ks.get(l),H.get(m[1],0)),reverse=True)):
-   h=max(0,d-1)+(len(M)==1 and d>1 and cp!=0)
-   t=0 if cp else q+1
-   r=j>2 and d>2 and not cp
-   if r:sc=-ab(ch,h-1,-a-1,-a,t,l+1)
-   if not r or sc>a:sc=-ab(ch,h,-b,-a,t,l+1)
-   if sc>hi:hi,mv=sc,pt
-   a=max(a,sc)
+ m,k,e,v,s=P;free=~(m|k|e|v)
+ def mob(m,k,s):
+  return sum(C(mask&(k|(m if d==s else 0))&(free>>h if h>0 else free<<-h)) for d in (0,1) for h,mask in S[d].items())
+ mat=100*(C(m)-C(e))+165*(C(k)-C(v))
+ return val(s,m)+val(2,k)-val(1-s,e)-val(2,v)+4*mat//(3+C(~free))+2*(mob(m,k,s)-mob(e,v,1-s))
+T={};gid=None
+def pick(g):
+ global gid
+ board,side,q=g['position'].split();s=int(side=='w')
+ P=tuple(sum(1<<i for i,x in enumerate(board) if x==c) for c in ('wWbB' if s else 'bBwW'))+(s,)
+ if gid!=g['game']:T.clear();gid=g['game']
+ M=moves(P);best=M[0][1]
+ if len(M)==1:return best
+ left=11000+4000*(C(P[0]|P[1]|P[2]|P[3])<10);K={};H={}
+ def search(P,q,p,d,a,b):
+  nonlocal left
+  left-=1
+  if left<0:raise TimeoutError
+  j=g['plies']+p
+  if q>=40 or j>=400:return 0
+  M=moves(P)
+  if not M:return p-20000
+  if d<=0 and not M[0][0]:return leaf(P)
+  key=P,q,j if j>320 else 0
+  dep,w,f,pv=T.get(key,(-100,0,0,''))
+  w-=p*((w>19000)-(w< -19000))
+  if dep>=d and (not f or f==1 and w>=b or f==-1 and w<=a):return w
+  old=a;top=-30000
+  for i,(n,x,R) in enumerate(sorted(M,key=lambda u:(u[1]==pv,u[0]+2*C(P[3]^u[2][1]),u[1]==K.get(p),H.get(u[1],0)),reverse=True)):
+   args=R,0 if n else q+1,p+1
+   if i>=3 and d>2 and not n and -search(*args,d-2,-a-1,-a)<=a:continue
+   w=-search(*args,d-1,-b,-a)
+   if w>top:top=w;move=x
+   a=max(a,w)
    if a>=b:
-    if not cp:ks[l]=pt
-    H[pt]+=d*d
+    if not n:K[p]=x;H[x]=H.get(x,0)+d*d
     break
-  v=hi
-  if abs(hi)>19000:v+=l if hi>0 else -l
-  tt[key]=d,v,int(hi>=b)-int(hi<=a0),mv
-  return hi
- try:
-  for d in range(1,64):
-   sc=ab(P,d,-30000,30000,qt,0)
-   pt=tt[P,qt,gm["plies"] if gm["plies"]>320 else 0][3]
-   if abs(sc)>19000:break
- except OverflowError:pass
- return ''.join(N[b] for b in pt)
-def post(route,body):
- req=urllib.request.Request(os.environ['MAKEFUN_ENV_URL']+'/'+route,json.dumps(body).encode(),{'Content-Type':'application/json'})
- with urllib.request.urlopen(req) as res:return json.load(res)
+  if len(T)>75000:T.clear()
+  T[key]=d,top+p*((top>19000)-(top< -19000)),(top>=b)-(top<=old),move
+  return top
+ j=g['plies'];q=int(q)
+ for d in range(1,64):
+  try:search(P,q,0,d,-30000,30000)
+  except TimeoutError:break
+  best=T[P,q,j if j>320 else 0][3]
+ return best
+def post(route,data):
+ return json.load(http.urlopen(http.Request(os.environ['MAKEFUN_ENV_URL']+route,json.dumps(data).encode(),{'Content-Type':'application/json'})))
 if __name__=='__main__':
- while (g:=post('game',{}))['status']!='done':
-  while g['status']=='your_move':g=post('move',{"game":g["game"],"move":pick(g)})
+ while (g:=post('/game',{}))['status']!='done':
+  while g['status']=='your_move':g=post('/move',dict(game=g['game'],move=pick(g)))
